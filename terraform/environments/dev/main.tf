@@ -85,6 +85,22 @@ module "eks" {
   endpoint_private_access = true
   endpoint_public_access  = true
 
+  access_entries = {
+    terraform_admin = {
+      principal_arn = data.aws_iam_user.terraform_admin.arn
+
+      policy_associations = {
+        cluster_admin = {
+          policy_arn = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+
+          access_scope = {
+            type = "cluster"
+          }
+        }
+      }
+    }
+  }
+
   endpoint_public_access_cidrs = [
     var.admin_cidr
   ]
@@ -222,4 +238,9 @@ resource "aws_ecr_lifecycle_policy" "agent" {
       }
     ]
   })
+}
+
+
+data "aws_iam_user" "terraform_admin" {
+  user_name = "terraform-admin"
 }
