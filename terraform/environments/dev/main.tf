@@ -157,6 +157,8 @@ module "karpenter" {
 
   cluster_name = module.eks.cluster_name
 
+  enable_inline_policy = true
+
   # This name must match the role configured in EC2NodeClass.
   node_iam_role_use_name_prefix = false
   node_iam_role_name            = "${local.name}-karpenter"
