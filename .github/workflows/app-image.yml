@@ -46,7 +46,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run tests
+      - name: Run Tests
         run: python -m pytest -v
 
   docker-build-pr:
@@ -59,12 +59,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build Docker image
+      - name: Build Docker Image
         run: |
           docker build --pull -t ai-sre-agent:pr .
 
   publish:
-    name: Build and Push to ECR
+    name: Build, Push and Update GitOps
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' ||
@@ -73,14 +73,14 @@ jobs:
     runs-on: ubuntu-latest
 
     permissions:
-      contents: read
+      contents: write
       id-token: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build Docker image
+      - name: Build Docker Image
         env:
           IMAGE_TAG: ${{ github.sha }}
         run: |
@@ -88,7 +88,7 @@ jobs:
             -t "ai-sre-agent:${IMAGE_TAG}" \
             .
 
-      - name: Configure AWS credentials
+      - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ECR_ROLE_ARN }}
@@ -99,7 +99,7 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Tag and push Docker image
+      - name: Tag and Push Docker Image
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY_NAME }}
@@ -109,12 +109,52 @@ jobs:
             "ai-sre-agent:${IMAGE_TAG}" \
             "${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
 
-          docker tag \
-            "ai-sre-agent:${IMAGE_TAG}" \
-            "${ECR_REGISTRY}/${ECR_REPOSITORY}:latest"
-
           docker push \
             "${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
 
-          docker push \
-            "${ECR_REGISTRY}/${ECR_REPOSITORY}:latest"
+      - name: Update GitOps Image Tag
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY_NAME }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          MANIFEST="gitops/workloads/ai-sre-agent/ai-sre-agent.yaml"
+          NEW_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+
+          python -c '
+          import os
+          from pathlib import Path
+
+          manifest = Path(os.environ["MANIFEST"])
+          content = manifest.read_text()
+
+          import re
+          pattern = r"(?m)^(\s*image:\s*).+$"
+          updated, count = re.subn(
+              pattern,
+              lambda match: match.group(1) + os.environ["NEW_IMAGE"],
+              content,
+          )
+
+          if count != 1:
+              raise SystemExit(
+                  f"Expected exactly one image field; found {count}"
+              )
+
+          manifest.write_text(updated)
+          '
+
+      - name: Commit and Push GitOps Update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add gitops/workloads/ai-sre-agent/ai-sre-agent.yaml
+
+          if git diff --cached --quiet; then
+            echo "No GitOps manifest changes to commit."
+            exit 0
+          fi
+
+          git commit -m "chore(gitops): deploy image ${GITHUB_SHA}"
+          git push origin HEAD:main
