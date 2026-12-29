@@ -118,18 +118,19 @@ jobs:
           ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY_NAME }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          MANIFEST="gitops/workloads/ai-sre-agent/ai-sre-agent.yaml"
-          NEW_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+          export MANIFEST="gitops/workloads/ai-sre-agent/ai-sre-agent.yaml"
+          export NEW_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
 
-          python -c '
+          python - <<'PY'
           import os
+          import re
           from pathlib import Path
 
           manifest = Path(os.environ["MANIFEST"])
           content = manifest.read_text()
 
-          import re
           pattern = r"(?m)^(\s*image:\s*).+$"
+
           updated, count = re.subn(
               pattern,
               lambda match: match.group(1) + os.environ["NEW_IMAGE"],
@@ -142,7 +143,8 @@ jobs:
               )
 
           manifest.write_text(updated)
-          '
+          print(f"Updated image to: {os.environ['NEW_IMAGE']}")
+          PY
 
       - name: Commit and Push GitOps Update
         run: |
