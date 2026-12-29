@@ -64,7 +64,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ai-sre-agent
-          image: 084375587154.dkr.ecr.us-east-1.amazonaws.com/aws-eks-ai-sre-agent-dev-agent:05897fa96b88f74dd40210029b90486a2adfead0
+          image: 084375587154.dkr.ecr.us-east-1.amazonaws.com/aws-eks-ai-sre-agent-dev-agent:f233f9635670d80db07fdfb0169bd6ad44e86e20
           imagePullPolicy: Always
           ports:
             - name: http
