@@ -244,3 +244,73 @@ resource "aws_ecr_lifecycle_policy" "agent" {
 data "aws_iam_user" "terraform_admin" {
   user_name = "terraform-admin"
 }
+
+
+data "aws_caller_identity" "current" {}
+
+resource "aws_iam_role" "ai_sre_agent" {
+  name = "${local.name}-ai-sre-agent"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Principal = {
+        Service = "pods.eks.amazonaws.com"
+      }
+      Action = [
+        "sts:AssumeRole",
+        "sts:TagSession"
+      ]
+      Condition = {
+        StringEquals = {
+          "aws:SourceAccount" = data.aws_caller_identity.current.account_id
+        }
+        ArnEquals = {
+          "aws:SourceArn" = module.eks.cluster_arn
+        }
+      }
+    }]
+  })
+
+  tags = local.common_tags
+}
+
+resource "aws_iam_policy" "ai_sre_agent_readonly" {
+  name = "${local.name}-ai-sre-agent-readonly"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "ec2:DescribeInstances",
+          "ec2:DescribeInstanceStatus"
+        ]
+        Resource = "*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "logs:DescribeLogGroups",
+          "logs:DescribeLogStreams",
+          "logs:FilterLogEvents"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "ai_sre_agent_readonly" {
+  role       = aws_iam_role.ai_sre_agent.name
+  policy_arn = aws_iam_policy.ai_sre_agent_readonly.arn
+}
+
+resource "aws_eks_pod_identity_association" "ai_sre_agent" {
+  cluster_name    = module.eks.cluster_name
+  namespace       = "ai-sre-agent"
+  service_account = "ai-sre-agent"
+  role_arn        = aws_iam_role.ai_sre_agent.arn
+}
