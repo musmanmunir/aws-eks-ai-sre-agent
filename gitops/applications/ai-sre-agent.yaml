@@ -1,0 +1,24 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ai-sre-agent
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/musmanmunir/aws-eks-ai-sre-agent.git
+    targetRevision: main
+    path: gitops/workloads/ai-sre-agent
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ai-sre-agent
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+
+    syncOptions:
+      - CreateNamespace=true
