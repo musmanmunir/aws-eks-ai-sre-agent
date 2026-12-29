@@ -109,7 +109,8 @@ module "eks" {
     }
 
     vpc-cni = {
-      most_recent = true
+      most_recent    = true
+      before_compute = true
     }
 
     eks-pod-identity-agent = {
@@ -176,8 +177,15 @@ module "karpenter" {
 # --------------------------------------------------
 
 resource "aws_ecr_repository" "agent" {
-  name                 = "${local.name}-agent"
-  image_tag_mutability = "IMMUTABLE"
+  name         = "${local.name}-agent"
+  force_delete = true
+
+  image_tag_mutability = "IMMUTABLE_WITH_EXCLUSION"
+
+  image_tag_mutability_exclusion_filter {
+    filter      = "latest"
+    filter_type = "WILDCARD"
+  }
 
   image_scanning_configuration {
     scan_on_push = true

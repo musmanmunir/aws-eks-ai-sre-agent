@@ -1,0 +1,194 @@
+name: Terraform Infrastructure
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "terraform/environments/dev/**"
+      - ".github/workflows/terraform.yml"
+
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Select Terraform operation"
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: plan
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-dev
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Terraform Plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+      TF_VAR_aws_region: ${{ secrets.AWS_REGION }}
+      TF_VAR_admin_cidr: ${{ secrets.ADMIN_CIDR }}
+      TF_VAR_nat_gateway_mode: single
+      TF_IN_AUTOMATION: "true"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+          role-session-name: TerraformPlan-${{ github.run_id }}
+
+      - name: Terraform Format
+        run: |
+          terraform -chdir=terraform/environments/dev fmt -check -recursive
+
+      - name: Terraform Init
+        run: |
+          terraform -chdir=terraform/environments/dev init -input=false
+
+      - name: Terraform Validate
+        run: |
+          terraform -chdir=terraform/environments/dev validate
+
+      - name: Terraform Plan
+        if: github.event_name != 'workflow_dispatch' || inputs.operation != 'destroy'
+        run: |
+          terraform -chdir=terraform/environments/dev plan \
+            -input=false \
+            -lock-timeout=5m \
+            -no-color \
+            -out=tfplan
+
+      - name: Terraform Destroy Plan
+        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'destroy'
+        run: |
+          terraform -chdir=terraform/environments/dev plan \
+            -destroy \
+            -input=false \
+            -lock-timeout=5m \
+            -no-color \
+            -out=tfplan
+
+      - name: Upload Terraform Plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan
+          path: terraform/environments/dev/tfplan
+          if-no-files-found: error
+          retention-days: 1
+
+  apply:
+    name: Terraform Apply
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.operation == 'apply' &&
+      github.ref == 'refs/heads/main'
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: dev
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+          role-session-name: TerraformApply-${{ github.run_id }}
+
+      - name: Download Terraform Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: terraform-plan
+          path: terraform/environments/dev
+
+      - name: Terraform Init
+        run: |
+          terraform -chdir=terraform/environments/dev init -input=false
+
+      - name: Terraform Apply
+        run: |
+          terraform -chdir=terraform/environments/dev apply \
+            -input=false \
+            -auto-approve \
+            tfplan
+
+  destroy:
+    name: Terraform Destroy
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.operation == 'destroy' &&
+      github.ref == 'refs/heads/main'
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: dev
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+          role-session-name: TerraformDestroy-${{ github.run_id }}
+
+      - name: Download Terraform Destroy Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: terraform-plan
+          path: terraform/environments/dev
+
+      - name: Terraform Init
+        run: |
+          terraform -chdir=terraform/environments/dev init -input=false
+
+      - name: Terraform Destroy
+        run: |
+          terraform -chdir=terraform/environments/dev apply \
+            -input=false \
+            -auto-approve \
+            tfplan
