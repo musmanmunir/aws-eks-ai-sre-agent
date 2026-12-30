@@ -12,3 +12,7 @@ pytest
 pytest-cov
 
 python-dotenv
+opentelemetry-api
+opentelemetry-sdk
+opentelemetry-instrumentation-fastapi
+opentelemetry-exporter-otlp-proto-grpc
